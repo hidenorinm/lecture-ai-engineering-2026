@@ -79,7 +79,7 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎（実装・発展1・発展2 は見送り）
+- どこまで進んだか：基礎・実装（発展1・発展2 は見送り）
 - やったこと：演習の STEP 1〜5 で初回デプロイを行い、Lambda のログ・plan・`terraform state list` で、動作・公開範囲・構成を確かめた。STEP 5 のトークン数と料金ページの単価から、推論の月額を試算した
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - 動作：2026-12-06 21:47（日本時間）に画面から「クラウドとは何ですか？一文で」と質問し、回答が返った。Lambda のログでは、モデル `us.amazon.nova-lite-v1:0`、入力 11／出力 27 トークン（`stopReason: end_turn`）、実行時間 約 5.4 秒（`Duration: 5396.87 ms`。初回の起動 `Init Duration: 337.10 ms` は別）、メモリ 92/128 MB。自分のアカウントの Bedrock は 1 日のトークン数の枠が 0 のため、Lambda は共有の Bedrock に切り替えて回答していた（ログの `Switching` の行）
@@ -116,10 +116,47 @@
 
 <!-- 実装まで進んだら書きます。 -->
 
-- 変更したところと理由：
-- plan の差分（最後の行と、変わるリソース）：
-- 変更の前後の結果（同じ質問での違い）：
-- 戻し方と、戻した結果：
+- 変更したところと理由：`simplechat/terraform/terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` から `us.amazon.nova-micro-v1:0` に変えた（`sed` で 1 行だけ書き換え）。理由：（下書き）単価が Lite の約 6 割の Micro に変えると、回答の中身・トークン数・費用・応答時間がどう変わるかを確かめるため
+- plan の差分（最後の行と、変わるリソース）：`aws_lambda_function.chat` の環境変数 `MODEL_ID` だけが更新（update in-place）。適用は 7 秒で終わった（`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`）
+
+```text
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+        tags                           = {}
+        # (32 unchanged attributes hidden)
+
+      ~ environment {
+          ~ variables = {
+              ~ "MODEL_ID"                = "us.amazon.nova-lite-v1:0" -> "us.amazon.nova-micro-v1:0"
+                # (1 unchanged element hidden)
+            }
+        }
+
+        # (3 unchanged blocks hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  ~ model_id                   = "us.amazon.nova-lite-v1:0" -> "us.amazon.nova-micro-v1:0"
+```
+
+- 変更の前後の結果（同じ質問での違い）：「クラウドとは何ですか？一文で」を、会話の履歴なし（入力 11 トークン）で送った
+
+| | Nova Lite（変更前、21:47） | Nova Micro 1 回目（22:16:29） | Nova Micro 2 回目（22:16:58） |
+|---|---|---|---|
+| 出力トークン | 27 | 48 | 39 |
+| 実行時間（Duration） | 5,396.87 ms | 4,461.41 ms | 580.10 ms |
+| 起動（Init Duration） | 337.10 ms | 355.10 ms | なし |
+| 共有の Bedrock への切り替え | あり（約 2.3 秒後） | あり（約 1.4 秒後） | なし |
+| 1 回あたりの推論の費用 | 約 0.0000071 ドル | 約 0.0000071 ドル | 約 0.0000058 ドル |
+
+  - ログの `Using model:` が `us.amazon.nova-micro-v1:0` になり、モデルが変わったことを確かめた
+  - Micro の回答も一文だったが、語句を並べた長い文になり、出力トークンが Lite の 1.4〜1.8 倍になった（各 1〜2 回の観測）
+  - Micro の単価は Lite の約 6 割だが、出力が増えたぶん、1 回あたりの費用はほぼ同じだった。単価の安いモデルに変えても、安くなるとは限らない
+  - 応答時間は公平に比べられなかった。設定を変えると Lambda は新しい実行環境で起動し直し、1 回目には起動（Init）と共有の Bedrock への切り替えの待ちが加わる。2 回目の 580 ms はそれらがない状態の値で、変更前の Lite ではこの状態を測っていない
+- 戻し方と、戻した結果：`terraform.tfvars` は Git に入っていないので、`git restore` では戻らない。`sed` で `model_id` を `us.amazon.nova-lite-v1:0` に書き直し、plan で `MODEL_ID` が `"us.amazon.nova-micro-v1:0" -> "us.amazon.nova-lite-v1:0"` に戻るだけであることを確かめてから適用した。同じ質問を送り、ログの `Using model:` が `us.amazon.nova-lite-v1:0` に戻ったことを確かめた
 
 ### 発展1 の記録
 
