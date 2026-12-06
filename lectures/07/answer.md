@@ -116,7 +116,7 @@
 
 <!-- 実装まで進んだら書きます。 -->
 
-- 変更したところと理由：`simplechat/terraform/terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` から `us.amazon.nova-micro-v1:0` に変えた（`sed` で 1 行だけ書き換え）。理由：（下書き）単価が Lite の約 6 割の Micro に変えると、回答の中身・トークン数・費用・応答時間がどう変わるかを確かめるため
+- 変更したところと理由：`simplechat/terraform/terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` から `us.amazon.nova-micro-v1:0` に変えた（`sed` で 1 行だけ書き換え）。理由：単価が Lite の約 6 割の Micro に変えると、回答の中身・トークン数・費用・応答時間がどう変わるかを確かめるため
 - plan の差分（最後の行と、変わるリソース）：`aws_lambda_function.chat` の環境変数 `MODEL_ID` だけが更新（update in-place）。適用は 7 秒で終わった（`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`）
 
 ```text
