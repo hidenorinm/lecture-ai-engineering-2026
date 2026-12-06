@@ -79,11 +79,38 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎（実装・発展1・発展2 は見送り）
+- やったこと：演習の STEP 1〜5 で初回デプロイを行い、Lambda のログ・plan・`terraform state list` で、動作・公開範囲・構成を確かめた。STEP 5 のトークン数と料金ページの単価から、推論の月額を試算した
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+  - 動作：2026-12-06 21:47（日本時間）に画面から「クラウドとは何ですか？一文で」と質問し、回答が返った。Lambda のログでは、モデル `us.amazon.nova-lite-v1:0`、入力 11／出力 27 トークン（`stopReason: end_turn`）、実行時間 約 5.4 秒（`Duration: 5396.87 ms`。初回の起動 `Init Duration: 337.10 ms` は別）、メモリ 92/128 MB。自分のアカウントの Bedrock は 1 日のトークン数の枠が 0 のため、Lambda は共有の Bedrock に切り替えて回答していた（ログの `Switching` の行）
+  - 公開範囲：
+    - 画面の URL（CloudFront）：URL を知っていれば、ログイン画面までは誰でも開ける。画面ファイルの S3 は一般公開を禁止し（`aws_s3_bucket_public_access_block`）、CloudFront からの読み取りだけを許可している（`aws_s3_bucket_policy`・`aws_cloudfront_origin_access_control`）
+    - API：Cognito のトークンがない呼び出しは、API Gateway の Cognito オーソライザーが 401 で止める（STEP 5 の `curl`。Lambda は呼ばれず、ログにも出ない）
+    - サインアップ：できない（`allow_admin_create_user_only = true`。画面に Create Account のタブもない）。ログインできるのは `terraform.tfvars` の `allowed_emails` に書いたアドレス（自分 1 人）だけ
+    - ログインしないとできないこと：質問を送ること（API の呼び出し）と、回答を受け取ること
+  - 構成（`terraform state list` で確認。作ったリソースは 36 個）：
+
+| 役割 | リソース |
+|---|---|
+| 画面の配信（CDN） | `aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website` |
+| 画面ファイルの保存 | `aws_s3_bucket.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.index_html`・`config_js`・`frontend`（JS・CSS） |
+| 利用者の認証 | `aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]` |
+| API の入口 | `aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method.chat_post`、`aws_api_gateway_integration.chat_post`、`aws_api_gateway_stage.prod`、`aws_api_gateway_deployment.chatbot` ほか CORS 用の OPTIONS・エラー応答（計 17 個） |
+| アプリの処理 | `aws_lambda_function.chat`、`aws_lambda_permission.api_gateway` |
+| 回答の生成 | Bedrock はリソースとして作らない。Lambda の実行ロール `aws_iam_role.chat_lambda` に呼び出しの権限（`aws_iam_role_policy.chat_lambda_bedrock`）を付け、モデル ID を環境変数 `MODEL_ID` で渡す |
+| ログ | `aws_cloudwatch_log_group.chat_lambda`（保存期間 7 日）、`aws_iam_role_policy_attachment.chat_lambda_basic`（ログを書く権限） |
+
+  - 月額試算（推論だけ）：
+    - 前提：利用者 100 人 × 1 日 10 回 × 20 日 = 月 20,000 回。1 回あたり入力 11・出力 27 トークン（STEP 5 の `usage` の実測。会話の履歴なし）
+    - 単価：Amazon Nova Lite（米国東部・Standard）入力 0.06 ドル／100 万トークン、出力 0.24 ドル／100 万トークン（Amazon Nova の料金ページの「地理的クロスリージョン推論およびリージョン内」の表で確認）
+    - 計算：20,000 ×（11 × 0.06 ＋ 27 × 0.24）÷ 1,000,000 ≒ 0.14 ドル／月
+    - 会話を続けると、それまでの会話も毎回の入力に含まれる。仮に 1 回あたり入力 1,000・出力 500 トークンになると、20,000 ×（1,000 × 0.06 ＋ 500 × 0.24）÷ 1,000,000 = 3.6 ドル／月
+    - Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金と無料利用枠の条件は、この試算に含めていない
+- AI ツールを使った箇所と、自分で確かめた範囲：Claude（チャット）で、手順の確認、plan・ログ・`terraform state list` の読み解き、構成の対応表・月額試算の計算・気づきの下書き、answer.md への記入用スクリプトを作った。コマンドの実行と結果の確認、画面でのログインと質問、料金ページでの単価の確認、気づきの文面は自分で行った
 - 気づき・疑問：
+  - Bedrock は作るものではなく、権限とモデル ID を渡して「使う」だけのマネージドな推論 API。モデルを変えるのも環境変数 1 つで済む
+  - 推論の費用は、この使い方なら月 0.14 ドル程度と小さい。費用を左右するのは質問数よりも、会話の履歴や資料で 1 回あたりの入力が増えること
+  - 36 個のうち 17 個が API Gateway で、CORS（OPTIONS・エラー応答のヘッダー）のためのリソースが多い。手作業で作ると漏れやすい部分を、コードで再現できる
 
 ### 実装 の記録
 
